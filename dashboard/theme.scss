@@ -320,3 +320,11 @@ h2 { margin: 0 0 0.7rem; padding: 0; border: 0; font-weight: 650; }
 // Small multiples have a fixed width; on a phone they scroll inside their
 // own box instead of pushing the page sideways.
 .cell-output-display:has(.vega-embed) { overflow-x: auto; }
+
+// Dek: one plain line under the headline, saying what to read into it.
+.dek {
+  color: var(--ink-2);
+  font-size: 1rem;
+  margin: -0.4rem 0 1.4rem;
+  max-width: 44rem;
+}

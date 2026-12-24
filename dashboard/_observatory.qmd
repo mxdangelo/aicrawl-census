@@ -3,13 +3,18 @@
 from IPython.display import HTML
 import charts
 import pagedata
+import stories
 
-page = pagedata.Page(COUNTRY)
+pages = {code: pagedata.Page(code) for code in pagedata.COUNTRIES}
+page = pages[COUNTRY]
 df, sig, res = page.facts, page.sig, page.reserved
-top = charts.top_block_sector(df)
-top_label = charts.SECTOR_LABELS.get(top["sector"], top["sector"])
-all_block = charts._block_agg(df, "GPTBot")
-all_block_pct = f"{100 * all_block['blk'].sum() / all_block['tot'].sum():.1f}%"
+story = stories.choose(COUNTRY, pages)
+hero_chart, hero_table, hero_file, hero_caption = stories.hero(story, page)
+block_story = {"hero": "block", "sector": charts.top_block_sector(df)["sector"]}
+block_chart, block_table, block_file, block_caption = stories.hero(block_story, page)
+# A page that opens on the block chart does not draw it twice.
+block_intro = ("The chart above counts only the rules that name GPTBot."
+               if story["hero"] == "block" else block_caption)
 
 offer = sig.assign(n=sig["observable_llms_hand"] + sig["observable_llms_generated"])
 offer = offer.assign(share=offer["n"] / offer["observable"]).sort_values(
@@ -40,27 +45,31 @@ A recurring census of what `{python} page.names["adj"]` websites tell AI crawler
 :::
 
 ::: {.lead}
-`{python} top_label` shuts AI crawlers out most: `{python} f"{top['pct']:.0f}%"` of its sites block GPTBot by name, against `{python} all_block_pct` across the sample.
+`{python} story["headline"]`
 :::
+
+```{python}
+HTML(f'<p class="dek">{story["dek"]}</p>' if story["dek"] else "")
+```
 
 ::: {.panel-tabset}
 
 ### Chart
 
 ```{python}
-charts.block_by_sector(df)
+hero_chart
 ```
 
 ### Table
 
 ```{python}
-as_table(charts.block_table(df), f"block-by-sector-{COUNTRY.lower()}.csv")
+as_table(hero_table, hero_file)
 ```
 
 :::
 
 ::: {.fold-caption}
-Share of each sector's observable sites that block GPTBot *by name*.
+`{python} hero_caption`
 :::
 
 ::: {.dateline}
@@ -78,8 +87,13 @@ HTML(charts.signal_cards(page))
 ## Block {#block}
 
 Sites keep AI crawlers out through **robots.txt** — a plain-text file that can
-name a crawler and disallow paths. The chart above counts only the rules that
-name GPTBot.
+name a crawler and disallow paths. `{python} block_intro`
+
+```{python}
+if story["hero"] != "block":
+    display(block_chart)
+    display(as_table(block_table, block_file))
+```
 
 Crawler by crawler: each bar is one crawler and splits into how the
 `{python} page.n_observed` sites we could read treat it: **blocked** at the

@@ -141,27 +141,56 @@ def top_block_sector(df, crawler="GPTBot"):
     return agg.sort_values(["pct", "tot"], ascending=False).iloc[0]
 
 
-def block_by_sector(df, crawler="GPTBot", emphasize=None):
-    """Hero finding: share of each sector that *specifically* blocks the given
-    crawler. Emphasis form — the top sector in the accent ink, the rest gray;
-    no gridlines, no x-axis (every bar is directly labeled with its %). The
-    tooltip carries the counts behind the percentage."""
-    agg = _block_agg(df, crawler)
-    if emphasize is None:
-        emphasize = top_block_sector(df, crawler)["sector"]
-    agg["pct_label"] = agg["pct"].round().astype(int).astype(str) + "%"
+def _with_share(agg):
+    """Add the share (%) and reader-facing label to a sector, n, tot frame."""
+    agg = agg.reset_index(drop=True)
+    agg["pct"] = (100 * agg["n"] / agg["tot"]).where(agg["tot"] > 0, 0)
+    agg["sector_label"] = agg["sector"].map(SECTOR_LABELS).fillna(agg["sector"])
+    return agg
 
+
+def block_share(df, crawler="GPTBot"):
+    return _with_share(_block_agg(df, crawler)[["sector", "blk", "tot"]]
+                       .rename(columns={"blk": "n"}))
+
+
+def offer_share(sig):
+    plain = sig["observable_llms_hand"]
+    return _with_share(pd.DataFrame({
+        "sector": sig["sector"], "n": plain + sig["observable_llms_generated"],
+        "plain": plain, "tot": sig["observable"]}))
+
+
+def reserve_share(sig):
+    return _with_share(pd.DataFrame({
+        "sector": sig["sector"], "n": sig["observable_tdmrep"], "tot": sig["observable"]}))
+
+
+def unreadable_share(sig):
+    """The one share of the whole sample: it measures who is missing."""
+    return _with_share(pd.DataFrame({
+        "sector": sig["sector"], "n": sig["n_domains"] - sig["observable"],
+        "tot": sig["n_domains"]}))
+
+
+def share_bars(agg, emphasize, count_title, base_title):
+    """Share per sector. Emphasis form — one sector in the accent ink, the rest
+    gray; no gridlines, no x-axis (every bar is directly labeled with its %).
+    The tooltip carries the counts behind the percentage."""
+    agg = agg.copy()
+    agg["pct_label"] = agg["pct"].map(
+        lambda v: f"{v:.1f}%" if 0 < v < 1 else f"{v:.0f}%")
     base = alt.Chart(agg).encode(
         y=alt.Y("sector_label:N", sort="-x", title=None,
                 axis=alt.Axis(domain=False, ticks=False)),
         x=alt.X("pct:Q", axis=None,
-                scale=alt.Scale(domain=[0, agg["pct"].max() * 1.12])))
+                scale=alt.Scale(domain=[0, max(agg["pct"].max(), 1) * 1.12])))
     bars = base.mark_bar(cornerRadiusEnd=4, height=20).encode(
         color=alt.condition(f"datum.sector === '{emphasize}'",
                             alt.value(theme.ACCENT), alt.value(theme.BAR_GRAY)),
         tooltip=[alt.Tooltip("sector_label:N", title="sector"),
-                 alt.Tooltip("blk:Q", title=f"blocks {crawler} by name"),
-                 alt.Tooltip("tot:Q", title="sites observed"),
+                 alt.Tooltip("n:Q", title=count_title.lower()),
+                 alt.Tooltip("tot:Q", title=base_title.lower()),
                  alt.Tooltip("pct:Q", title="share (%)", format=".1f")])
     labels = base.mark_text(align="left", dx=6, color=theme.INK,
                             fontSize=13).encode(text=alt.Text("pct_label:N"))
@@ -390,12 +419,12 @@ def table_html(t, filename):
     )
 
 
-def block_table(df, crawler="GPTBot"):
-    agg = _block_agg(df, crawler).sort_values("pct", ascending=False)
+def share_table(agg, count_title, base_title):
+    agg = agg.sort_values("pct", ascending=False)
     return pd.DataFrame({
         "Sector": agg["sector_label"],
-        f"Blocks {crawler} by name": agg["blk"].astype(int),
-        "Sites observed": agg["tot"].astype(int),
+        count_title: agg["n"].astype(int),
+        base_title: agg["tot"].astype(int),
         "Share": agg["pct"].map("{:.1f}%".format),
     })
 
