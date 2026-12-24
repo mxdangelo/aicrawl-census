@@ -45,7 +45,7 @@ def run(stage, cwd):
 with tempfile.TemporaryDirectory() as tmp:
     path = pathlib.Path(tmp) / "census.xx.db"
     con = db.connect(path)
-    for d in ("bom.it", "err.it", "wall.it", "gone.it", "tdm.it", "gems.it"):
+    for d in ("bom.it", "err.it", "wall.it", "gone.it", "tdm.it", "gems.it", "cf.it"):
         con.execute("INSERT INTO site_meta (domain, sector) VALUES (?, 'news')", (d,))
     fetch(con, "bom.it", "robots", 200, "﻿User-agent: *\nDisallow: /\n".encode())
     fetch(con, "err.it", "robots", 500, b"Internal Server Error")
@@ -58,6 +58,9 @@ with tempfile.TemporaryDirectory() as tmp:
     fetch(con, "gems.it", "robots", 404, b"")
     fetch(con, "gems.it", "tdmrep", 404, b"")
     fetch(con, "gems.it", "home", 200, b"<html></html>", {"tdm-a": "1"})
+    fetch(con, "cf.it", "robots", 200,
+          b"# BEGIN Cloudflare Managed content\nUser-agent: GPTBot\nDisallow: /\n"
+          b"# END Cloudflare Managed Content\n")
     con.commit()
 
     run("run_parse.py", tmp)
@@ -76,6 +79,11 @@ with tempfile.TemporaryDirectory() as tmp:
         "JOIN dw_dim_domain d USING (domain_key) JOIN dw_dim_crawler c USING (crawler_key) "
         "WHERE c.crawler = 'GPTBot'"))
 
+    cf = {d for d, in q.execute(
+        "SELECT d.domain FROM dw_fact_policy f JOIN dw_dim_domain d USING (domain_key) "
+        "WHERE f.cloudflare_block = 1")}
+
+    check("Cloudflare-only block is marked, a site's own is not", cf, {"cf.it"})
     check("BOM keeps the wildcard group", gpt["bom.it"], "blocked/wildcard")
     check("5xx is unobservable", dim["err.it"][:2], (0, "server_error"))
     check("5xx has no verdict", gpt["err.it"], None)
@@ -85,6 +93,8 @@ with tempfile.TemporaryDirectory() as tmp:
           q.execute("SELECT COUNT(*) FROM llms_meta WHERE domain='gone.it'").fetchone()[0], 0)
     check("tdmrep file with reservation 1 reserves", dim["tdm.it"][3], 1)
     check("tdm-a header does not reserve", dim["gems.it"][3], 0)
+    q.close()  # Windows cannot delete the directory while a connection is open
+    con.close()
 
 print(f"\n{'ALL OK' if not FAILS else f'FAILED: {FAILS}'}")
 sys.exit(1 if FAILS else 0)

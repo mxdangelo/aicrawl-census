@@ -16,6 +16,11 @@ block_chart, block_table, block_file, block_caption = stories.hero(block_story, 
 block_intro = ("The chart above counts only the rules that name GPTBot."
                if story["hero"] == "block" else block_caption)
 
+block_all = charts.block_share(df)
+cf_note = (f"Of the {int(block_all['n'].sum())} sites that name and block GPTBot, "
+           f"{int(block_all['cf'].sum())} do so only in the section Cloudflare writes "
+           "into robots.txt, not in rules of their own.")
+
 offer = sig.assign(n=sig["observable_llms_hand"] + sig["observable_llms_generated"])
 offer = offer.assign(share=offer["n"] / offer["observable"]).sort_values(
     ["share", "n"], ascending=False).iloc[0]
@@ -88,6 +93,7 @@ HTML(charts.signal_cards(page))
 
 Sites keep AI crawlers out through **robots.txt** — a plain-text file that can
 name a crawler and disallow paths. `{python} block_intro`
+`{python} cf_note`
 
 ```{python}
 if story["hero"] != "block":
@@ -185,7 +191,9 @@ else:
     print(f"The three signals across {n_dates} snapshots, on the "
           f"{trend.attrs['n_panel']} sites present in every one of them: a change "
           "of sample cannot pass for a change of behaviour. Shares are of the "
-          "panel sites observable at each date.")
+          "panel sites observable at each date."
+          + (" The dashed line leaves out the sites that block GPTBot only through "
+             "Cloudflare’s rules." if trend["own"].any() else ""))
 ```
 
 ```{python}
@@ -212,7 +220,9 @@ Tranco top-1M list, dampened so the largest countries do not dominate. The rules
   crawler's verdict is **blocked** when the root path is denied, **partial**
   when only some paths are, **allowed** otherwise. A rule is *specific* when the
   site names the crawler's exact token, *wildcard* when it comes from a
-  catch-all `User-agent: *`.
+  catch-all `User-agent: *`. Cloudflare can add its own section of crawler rules
+  to a customer's file, between two marker comments: a block that exists only
+  there counts as a block, and is shown apart.
 - **llms.txt**, a Markdown file offering content to models. A *plugin default*
   carries a generator's signature or copies the site's llms-full.txt.
 - **TDMRep**, the EU legal reservation, read through all three channels of the

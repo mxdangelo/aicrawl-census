@@ -91,16 +91,21 @@ def trend(panel, country):
     obs["gptbot_named_block"] = ((obs["gptbot_verdict"] == "blocked")
                                  & (obs["gptbot_source"] == "specific"))
     obs["llms"] = obs["llms_origin"] != "none"
+    obs["gptbot_own_block"] = (obs["gptbot_named_block"]
+                               & (obs["gptbot_cloudflare_block"] == 0))
     measures = {"gptbot_named_block": "Block GPTBot by name",
                 "llms": "Publish an llms.txt",
                 "tdmrep_present": "Reserve rights (TDMRep)"}
     g = obs.groupby("snapshot_date")
     rows = []
-    for col, label in measures.items():
+    series = [(col, label, False) for col, label in measures.items()]
+    if obs["gptbot_cloudflare_block"].any():  # same measure, the sites' own rules only
+        series.append(("gptbot_own_block", measures["gptbot_named_block"], True))
+    for col, label, own in series:
         n = g[col].sum()
         base = g.size()
         for date in dates:
-            rows.append({"snapshot_date": date, "measure": label,
+            rows.append({"snapshot_date": date, "measure": label, "own": own,
                          "n": int(n[date]), "base": int(base[date]),
                          "share": n[date] / base[date]})
     out = pd.DataFrame(rows)
@@ -118,9 +123,11 @@ def compare(facts, sig):
         f = f[(f["crawler"] == "GPTBot") & (f["source"] != "unobservable")]
         s = current(sig, code)
 
-        def named(sub):
-            blk = sub.loc[(sub["verdict"] == "blocked") & (sub["source"] == "specific"),
-                          "n_domains"].sum()
+        def named(sub, own=False):
+            hit = (sub["verdict"] == "blocked") & (sub["source"] == "specific")
+            if own:
+                hit &= sub["cloudflare_block"] == 0
+            blk = sub.loc[hit, "n_domains"].sum()
             return blk / sub["n_domains"].sum()
 
         obs = int(s["observable"].sum())
@@ -133,6 +140,7 @@ def compare(facts, sig):
             "central sites": int(f.loc[f["tier"] == "central", "n_domains"].sum()),
             "sites observed": obs,
             "Block GPTBot by name": named(f),
+            "… without Cloudflare’s rules": named(f, own=True),
             "… news sites": named(f[f["sector"] == "news"]),
             "… central government": named(f[f["tier"] == "central"]),
             "Publish an llms.txt": (s["observable_llms_hand"].sum()

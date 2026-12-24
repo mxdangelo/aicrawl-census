@@ -14,6 +14,7 @@ class Group:
     agents: list = field(default_factory=list)   # user-agent tokens, lowercase
     rules: list = field(default_factory=list)    # (type, pattern), type in {allow,disallow}
     start_line: int = 0
+    cloudflare: bool = False                      # inside Cloudflare's managed section
 
 
 @dataclass
@@ -24,8 +25,13 @@ class Robots:
     other_directives: list = field(default_factory=list)  # sitemap, crawl-delay, ...
 
 
+# The comments Cloudflare puts around the rules it writes into a customer's file.
+_CLOUDFLARE_RX = re.compile(r"#\s*(begin|end) cloudflare managed content", re.I)
+
+
 def parse(text: str) -> Robots:
     r = Robots()
+    in_cloudflare = False
     current = None
     last_was_agent = False
     lines = text.splitlines()
@@ -38,6 +44,8 @@ def parse(text: str) -> Robots:
             continue
         if line.startswith("#"):
             r.comments.append((i, line))
+            if m := _CLOUDFLARE_RX.match(line):
+                in_cloudflare = m.group(1).lower() == "begin"
             continue
         if "#" in line:  # inline comment
             line = line.split("#", 1)[0].strip()
@@ -47,7 +55,7 @@ def parse(text: str) -> Robots:
         key, val = key.strip().lower(), val.strip()
         if key == "user-agent":
             if not last_was_agent:
-                current = Group(start_line=i)
+                current = Group(start_line=i, cloudflare=in_cloudflare)
                 r.groups.append(current)
             current.agents.append(val.lower())
             last_was_agent = True
@@ -138,10 +146,21 @@ def verdict_for(robots: Robots, ua_token: str, path: str = "/"):
     return ("partial" if has_disallow else "allowed"), source, mentioned
 
 
+def cloudflare_block(robots: Robots, ua_token: str) -> bool:
+    """True when the crawler is blocked by name only thanks to the section
+    Cloudflare manages: without it, the site's own rules would not do so."""
+    def named_block(r):
+        return verdict_for(r, ua_token)[:2] == ("blocked", "specific")
+
+    own = Robots(groups=[g for g in robots.groups if not g.cloudflare])
+    return named_block(robots) and not named_block(own)
+
+
 def as_dict(robots: Robots) -> dict:
     """Full parsed structure, for the JSON column (no information loss)."""
     return {
-        "groups": [{"agents": g.agents, "rules": [[t, p] for t, p in g.rules]}
+        "groups": [{"agents": g.agents, "rules": [[t, p] for t, p in g.rules],
+                    **({"cloudflare": True} if g.cloudflare else {})}
                    for g in robots.groups],
         "other_directives": [[k, v] for k, v in robots.other_directives],
     }

@@ -40,7 +40,9 @@ Output: `census.db` (SQLite). Main tables:
   "blocked" = root path denied under RFC 9309 semantics (longest-match,
   allow wins on ties). A group applies only when its product token equals
   the crawler's (case-insensitive): `User-agent: Google` does not name
-  Google-Extended.
+  Google-Extended. `cloudflare_block` = 1 when the crawler is blocked by name
+  only inside the section Cloudflare manages (between its `BEGIN` / `END
+  Cloudflare Managed content` comments), not by a rule of the site's own.
 - `files` — validated presence of the three files (soft-404 excluded,
   with the reason).
 - `robots_meta` — hash of the AI block (for clustering) + generator signatures.

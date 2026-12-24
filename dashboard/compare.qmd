@@ -15,6 +15,8 @@ dates = sorted(c["snapshot"].unique())
 snapshot_label = dates[0] if len(dates) == 1 else f"{dates[0]} to {dates[-1]}"
 top = c.sort_values("Block GPTBot by name", ascending=False).iloc[0]
 low = c.sort_values("Block GPTBot by name").iloc[0]
+own = c.sort_values("… without Cloudflare’s rules")
+own_low, own_top = own.iloc[0], own.iloc[-1]
 news_top = int((c["top sector"] == "news").sum())
 central = f"{c['central sites'].min()} to {c['central sites'].max()}"
 ```
@@ -64,6 +66,12 @@ HTML(charts.table_html(charts.compare_table(c), "compare-countries.csv"))
 Every figure is a share of the sites we could observe in that country's latest
 snapshot. The samples are built with the same rules, and every country's sectors
 take Italy's proportions, so the overall shares compare like with like.
+
+Cloudflare can write crawler rules into a customer's robots.txt. Leaving out the
+sites that block GPTBot only there, the shares run from
+`{python} f"{100 * own_low['… without Cloudflare’s rules']:.0f}%"` in `{python} own_low["country"]`
+to `{python} f"{100 * own_top['… without Cloudflare’s rules']:.0f}%"` in
+`{python} own_top["country"]`.
 
 Two strata are worth reading on their own. **News** is the sector that blocks
 GPTBot by name most often in `{python} news_top` of `{python} len(c)` countries.

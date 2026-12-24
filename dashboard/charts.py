@@ -127,8 +127,9 @@ def _block_agg(df, crawler):
     g = g[g["crawler"] == crawler].copy()
     g["blk"] = (((g["verdict"] == "blocked") & (g["source"] == "specific"))
                 * g["n_domains"])
+    g["cf"] = g["cloudflare_block"] * g["n_domains"]
     agg = g.groupby("sector", as_index=False).agg(
-        blk=("blk", "sum"), tot=("n_domains", "sum"))
+        blk=("blk", "sum"), cf=("cf", "sum"), tot=("n_domains", "sum"))
     agg["pct"] = 100 * agg["blk"] / agg["tot"]
     agg["sector_label"] = agg["sector"].map(SECTOR_LABELS).fillna(agg["sector"])
     return agg
@@ -150,7 +151,7 @@ def _with_share(agg):
 
 
 def block_share(df, crawler="GPTBot"):
-    return _with_share(_block_agg(df, crawler)[["sector", "blk", "tot"]]
+    return _with_share(_block_agg(df, crawler)[["sector", "blk", "cf", "tot"]]
                        .rename(columns={"blk": "n"}))
 
 
@@ -173,25 +174,43 @@ def unreadable_share(sig):
         "tot": sig["n_domains"]}))
 
 
+CLOUDFLARE_ONLY = "Only through Cloudflare"
+
+
 def share_bars(agg, emphasize, count_title, base_title):
     """Share per sector. Emphasis form — one sector in the accent ink, the rest
     gray; no gridlines, no x-axis (every bar is directly labeled with its %).
-    The tooltip carries the counts behind the percentage."""
+    The tooltip carries the counts behind the percentage. Where the frame has a
+    cf column, the sites that block only through Cloudflare's rules are the
+    lighter end of the bar."""
     agg = agg.copy()
     agg["pct_label"] = agg["pct"].map(
         lambda v: f"{v:.1f}%" if 0 < v < 1 else f"{v:.0f}%")
+    split = "cf" in agg
+    if split:
+        agg["own_pct"] = 100 * (agg["n"] - agg["cf"]) / agg["tot"]
+    # An explicit order: "-x" is dropped when layers read different x fields.
+    order = agg.sort_values("pct", ascending=False)["sector_label"].tolist()
     base = alt.Chart(agg).encode(
-        y=alt.Y("sector_label:N", sort="-x", title=None,
+        y=alt.Y("sector_label:N", sort=order, title=None,
                 axis=alt.Axis(domain=False, ticks=False)),
         x=alt.X("pct:Q", axis=None,
                 scale=alt.Scale(domain=[0, max(agg["pct"].max(), 1) * 1.12])))
-    bars = base.mark_bar(cornerRadiusEnd=4, height=20).encode(
-        color=alt.condition(f"datum.sector === '{emphasize}'",
-                            alt.value(theme.ACCENT), alt.value(theme.BAR_GRAY)),
-        tooltip=[alt.Tooltip("sector_label:N", title="sector"),
-                 alt.Tooltip("n:Q", title=count_title.lower()),
-                 alt.Tooltip("tot:Q", title=base_title.lower()),
-                 alt.Tooltip("pct:Q", title="share (%)", format=".1f")])
+    color = alt.condition(f"datum.sector === '{emphasize}'",
+                          alt.value(theme.ACCENT), alt.value(theme.BAR_GRAY))
+    tooltip = [alt.Tooltip("sector_label:N", title="sector"),
+               alt.Tooltip("n:Q", title=count_title.lower()),
+               alt.Tooltip("tot:Q", title=base_title.lower()),
+               alt.Tooltip("pct:Q", title="share (%)", format=".1f")]
+    if split:
+        tooltip.insert(2, alt.Tooltip("cf:Q", title=CLOUDFLARE_ONLY.lower()))
+        bars = (base.mark_bar(cornerRadiusEnd=4, height=20, opacity=0.45)
+                .encode(color=color, tooltip=tooltip)
+                + base.mark_bar(height=20).encode(
+                    x=alt.X("own_pct:Q", axis=None), color=color, tooltip=tooltip))
+    else:
+        bars = base.mark_bar(cornerRadiusEnd=4, height=20).encode(
+            color=color, tooltip=tooltip)
     labels = base.mark_text(align="left", dx=6, color=theme.INK,
                             fontSize=13).encode(text=alt.Text("pct_label:N"))
     return theme.themed((bars + labels).properties(width="container", height=360))
@@ -349,7 +368,8 @@ def reserve_stat(page):
 def trend_chart(t):
     """The three headline shares over time on the fixed panel, one small
     multiple each: their scales differ by an order of magnitude, so a shared
-    axis would flatten the smaller two."""
+    axis would flatten the smaller two. The dashed line leaves out the blocks
+    that only Cloudflare's rules make."""
     base = alt.Chart(t).encode(
         x=alt.X("snapshot_date:T", title=None,
                 axis=alt.Axis(format="%d %b", tickCount=len(t["snapshot_date"].unique()),
@@ -361,10 +381,12 @@ def trend_chart(t):
                  alt.Tooltip("measure:N"), alt.Tooltip("n:Q", title="sites"),
                  alt.Tooltip("base:Q", title="observed"),
                  alt.Tooltip("share:Q", format=".1%")])
-    line = base.mark_line(color=theme.ACCENT, strokeWidth=2)
-    dots = base.mark_point(color=theme.ACCENT, filled=True, size=45)
+    every, own = base.transform_filter("!datum.own"), base.transform_filter("datum.own")
+    line = every.mark_line(color=theme.ACCENT, strokeWidth=2)
+    dots = every.mark_point(color=theme.ACCENT, filled=True, size=45)
+    dashed = own.mark_line(color=theme.ACCENT, strokeWidth=1.5, strokeDash=[4, 3], opacity=0.6)
     return theme.themed(
-        (line + dots).properties(width=190, height=170)
+        (dashed + line + dots).properties(width=190, height=170)
         .facet(column=alt.Column("measure:N", title=None,
                                  sort=list(t["measure"].unique()),
                                  header=alt.Header(labelFontSize=13, labelColor=theme.INK,
@@ -421,9 +443,11 @@ def table_html(t, filename):
 
 def share_table(agg, count_title, base_title):
     agg = agg.sort_values("pct", ascending=False)
+    split = {CLOUDFLARE_ONLY: agg["cf"].astype(int)} if "cf" in agg else {}
     return pd.DataFrame({
         "Sector": agg["sector_label"],
         count_title: agg["n"].astype(int),
+        **split,
         base_title: agg["tot"].astype(int),
         "Share": agg["pct"].map("{:.1f}%".format),
     })
@@ -436,10 +460,11 @@ def verdict_table(df, source="specific"):
     g = df if source == "All" else df[df["source"] == source]
     t = (g.pivot_table(index=["crawler", "operator"], columns="verdict",
                        values="n_domains", aggfunc="sum", fill_value=0)
-         .reindex(columns=["blocked", "partial", "allowed"], fill_value=0)
-         .reset_index()
-         .sort_values("blocked", ascending=False))
-    t.columns = ["Crawler", "Operator", "Blocked", "Partial", "Allowed"]
+         .reindex(columns=["blocked", "partial", "allowed"], fill_value=0))
+    cf = (g["n_domains"] * g["cloudflare_block"]).groupby([g["crawler"], g["operator"]]).sum()
+    t.insert(1, "cf", cf)
+    t = t.reset_index().sort_values("blocked", ascending=False)
+    t.columns = ["Crawler", "Operator", "Blocked", CLOUDFLARE_ONLY, "Partial", "Allowed"]
     return t
 
 
@@ -469,9 +494,12 @@ def reserve_table(reserved):
 
 
 def trend_table(t):
-    w = t.pivot(index="snapshot_date", columns="measure", values="n")
+    w = t[~t["own"]].pivot(index="snapshot_date", columns="measure", values="n")
     w = w[list(t["measure"].unique())]
     w.columns.name = None
+    if t["own"].any():
+        blocks = t[~t["own"] & (t["measure"] == w.columns[0])].set_index("snapshot_date")["n"]
+        w.insert(1, CLOUDFLARE_ONLY, blocks - t[t["own"]].set_index("snapshot_date")["n"])
     base = t.groupby("snapshot_date")["base"].first()
     w.insert(0, "Sites observed", base)
     return w.reset_index().rename(columns={"snapshot_date": "Snapshot"})
@@ -479,7 +507,7 @@ def trend_table(t):
 
 def compare_table(c):
     t = c.copy()
-    for m in COMPARE_MEASURES:
+    for m in [*COMPARE_MEASURES, "… without Cloudflare’s rules"]:
         t[m] = (100 * t[m]).map("{:.1f}%".format)
     t = t.drop(columns=["top sector", "central sites"])
     return t.rename(columns={"country": "Country", "sites observed": "Sites observed",

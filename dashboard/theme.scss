@@ -277,6 +277,7 @@ h2 { margin: 0 0 0.7rem; padding: 0; border: 0; font-weight: 650; }
   [fill="#dcdad3"] { fill: #3d3c37; }        // verdict · allowed
   [fill="#cbc9c2"] { fill: #4a4842; }        // de-emphasised bars
   [fill="#f9f9f7"] { fill: #141412; }        // label sitting ON the accent bar
+  [stroke="#1a1a19"] { stroke: #f0efe9; }    // trend lines
   [stroke="#e6e4dd"] { stroke: #2f2e2a; }    // gridlines, axis domain
 }
 // The chevron is a data: URI, so its stroke cannot read a CSS token.

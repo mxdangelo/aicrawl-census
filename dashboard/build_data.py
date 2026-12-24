@@ -43,6 +43,7 @@ SELECT
     {KEY},
     d.sector, d.tier, c.crawler, c.operator, c.purpose,
     f.verdict, f.verdict_source AS source,
+    COALESCE(f.cloudflare_block, 0) AS cloudflare_block,
     COUNT(*) AS n_domains
 FROM src.dw_fact_policy f
 JOIN src.dw_dim_domain  d ON d.domain_key  = f.domain_key
@@ -96,9 +97,10 @@ SELECT
     {KEY}, d.domain, d.sector, d.tier, d.observable, d.unobservable_reason,
     d.robots_present, d.llms_present, d.llms_origin, d.tdmrep_present,
     g.verdict AS gptbot_verdict, g.verdict_source AS gptbot_source,
+    COALESCE(g.cloudflare_block, 0) AS gptbot_cloudflare_block,
     COALESCE(n.named_blocks, 0) AS n_crawlers_blocked_by_name
 FROM src.dw_dim_domain d
-LEFT JOIN (SELECT f.domain_key, f.verdict, f.verdict_source
+LEFT JOIN (SELECT f.domain_key, f.verdict, f.verdict_source, f.cloudflare_block
            FROM src.dw_fact_policy f JOIN src.dw_dim_crawler c USING (crawler_key)
            WHERE c.crawler = 'GPTBot') g USING (domain_key)
 LEFT JOIN (SELECT domain_key, COUNT(*) AS named_blocks FROM src.dw_fact_policy

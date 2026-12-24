@@ -8,7 +8,8 @@ tdmrep_meta and updates site_meta with the CMS fingerprint.
 (census-lite*.db and the snapshots kept in git history): verdicts from
 robots_meta.parsed_json and the TDMRep header channel from the homepage
 headers. Everything else is left as it is; a robots.txt whose first group was
-lost to a UTF-8 BOM stays lost, since parsed_json never saw it.
+lost to a UTF-8 BOM stays lost, since parsed_json never saw it. Likewise a
+parsed_json older than the Cloudflare flag counts every block as the site's own.
 """
 import argparse
 import json
@@ -30,11 +31,12 @@ def write_verdicts(con, dom, parsed):
     """One verdicts row per AI crawler; parsed=None means no valid robots.txt."""
     for token, (op, purpose) in config.AI_CRAWLERS.items():
         if parsed is None:
-            row = (dom, token, op, purpose, 0, "allowed", "no_robots")
+            row = (dom, token, op, purpose, 0, "allowed", "no_robots", 0)
         else:
             verdict, source, mentioned = rb.verdict_for(parsed, token)
-            row = (dom, token, op, purpose, int(mentioned), verdict, source)
-        con.execute("INSERT OR REPLACE INTO verdicts VALUES (?,?,?,?,?,?,?)", row)
+            row = (dom, token, op, purpose, int(mentioned), verdict, source,
+                   int(rb.cloudflare_block(parsed, token)))
+        con.execute("INSERT OR REPLACE INTO verdicts VALUES (?,?,?,?,?,?,?,?)", row)
 
 
 def lite(con):
@@ -53,7 +55,8 @@ def lite(con):
         if dom in present and pj:
             p = json.loads(pj)
             parsed = rb.Robots(groups=[
-                rb.Group(agents=g["agents"], rules=[tuple(r) for r in g["rules"]])
+                rb.Group(agents=g["agents"], rules=[tuple(r) for r in g["rules"]],
+                         cloudflare=g.get("cloudflare", False))
                 for g in p["groups"]])
         write_verdicts(con, dom, parsed)
     for dom, hdrs in con.execute("""SELECT t.domain, x.headers_json FROM tdmrep_meta t

@@ -165,6 +165,19 @@ m = tf.parse_tdmrep(
 check("tdmrep root = shortest location", m["reservation_root"], 1)
 check("tdmrep non-array", tf.validate_tdmrep(200, "", '{"a":1}')[1], "not_array")
 
+# --- 15b. Cloudflare's managed section vs the site's own rules ---
+CF = ("# BEGIN Cloudflare Managed content\nUser-agent: GPTBot\nDisallow: /\n"
+      "# END Cloudflare Managed Content\n")
+check("block only in Cloudflare's section",
+      rb.cloudflare_block(rb.parse(CF + "User-agent: *\nDisallow: /x\n"), "GPTBot"), True)
+check("same block in the site's own rules too",
+      rb.cloudflare_block(rb.parse(CF + "User-agent: GPTBot\nDisallow: /\n"), "GPTBot"), False)
+check("crawler not named by Cloudflare",
+      rb.cloudflare_block(rb.parse(CF), "ClaudeBot"), False)
+check("own block, Cloudflare only mentioned",
+      rb.cloudflare_block(rb.parse("# we use Cloudflare\nUser-agent: GPTBot\nDisallow: /\n"),
+                          "GPTBot"), False)
+
 # --- 16. tdm meta tags ---
 check("tdm meta detected", tf.tdm_meta(
     '<head><meta name="tdm-reservation" content="1"></head>'), True)

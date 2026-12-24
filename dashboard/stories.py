@@ -66,12 +66,14 @@ def block_public(country, pages):
             or pa[country]["n"] < 3:
         return None
     news = _block_by_country(pages, "news").get(country)
+    cf = int(pa[country]["cf"])
+    via = f" {cf} of the {int(pa[country]['n'])} only through Cloudflare’s rules." if cf else ""
     tail = f" News sites block at {news['pct']:.0f}%." if news is not None else ""
     return {
         "headline": (f"{int(pa[country]['n'])} of {int(pa[country]['tot'])} {_adj(country)} "
                      f"public bodies block GPTBot by name."),
         "dek": (f"In the other countries the share runs from {min(others):.0f}% to "
-                f"{max(others):.0f}%.{tail} Small numbers: read it as an indication."),
+                f"{max(others):.0f}%.{via}{tail} Small numbers: read it as an indication."),
         "hero": "block", "sector": "pa"}
 
 
@@ -149,7 +151,8 @@ def choose(country, pages):
 HEROES = {
     "block": (charts.block_share, "facts", "Blocks GPTBot by name", "Sites observed",
               "block-by-sector",
-              "Share of each sector’s observable sites that block GPTBot by name."),
+              "Share of each sector’s observable sites that block GPTBot by name. The lighter "
+              "end of a bar is sites that do so only through Cloudflare’s rules."),
     "offer": (charts.offer_share, "sig", "Publish llms.txt", "Sites observed",
               "llmstxt-share-by-sector",
               "Share of each sector’s observable sites that publish an llms.txt."),

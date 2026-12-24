@@ -38,6 +38,7 @@ CREATE TABLE dw_fact_policy (
     domain_key INTEGER REFERENCES dw_dim_domain(domain_key),
     crawler_key INTEGER REFERENCES dw_dim_crawler(crawler_key),
     mentioned INTEGER, verdict TEXT, verdict_source TEXT,
+    cloudflare_block INTEGER,     -- 1 = blocked by name only by Cloudflare's rules
     PRIMARY KEY (domain_key, crawler_key)
 );
 """
@@ -126,7 +127,8 @@ def main():
         SELECT d.domain_key, c.crawler_key,
                CASE WHEN d.observable THEN v.mentioned END,
                CASE WHEN d.observable THEN v.verdict END,
-               CASE WHEN d.observable THEN v.source ELSE 'unobservable' END
+               CASE WHEN d.observable THEN v.source ELSE 'unobservable' END,
+               CASE WHEN d.observable THEN v.cloudflare_block END
         FROM verdicts v
         JOIN dw_dim_domain d ON d.domain = v.domain
         JOIN dw_dim_crawler c ON c.crawler = v.crawler""")
