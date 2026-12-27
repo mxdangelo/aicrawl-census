@@ -1,7 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
+    <loc>https://mxdangelo.github.io/aicrawl-census/compare.html</loc>
+    <lastmod>2026-12-27T19:32:01.973Z</lastmod>
+  </url>
+  <url>
+    <loc>https://mxdangelo.github.io/aicrawl-census/uk.html</loc>
+    <lastmod>2026-12-27T19:32:01.974Z</lastmod>
+  </url>
+  <url>
+    <loc>https://mxdangelo.github.io/aicrawl-census/fr.html</loc>
+    <lastmod>2026-12-27T19:32:01.973Z</lastmod>
+  </url>
+  <url>
     <loc>https://mxdangelo.github.io/aicrawl-census/index.html</loc>
-    <lastmod>2026-10-02T14:55:06.636Z</lastmod>
+    <lastmod>2026-12-27T19:32:01.973Z</lastmod>
+  </url>
+  <url>
+    <loc>https://mxdangelo.github.io/aicrawl-census/de.html</loc>
+    <lastmod>2026-12-27T19:32:01.973Z</lastmod>
+  </url>
+  <url>
+    <loc>https://mxdangelo.github.io/aicrawl-census/es.html</loc>
+    <lastmod>2026-12-27T19:32:01.973Z</lastmod>
   </url>
 </urlset>
