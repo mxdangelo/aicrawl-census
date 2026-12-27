@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS verdicts (        -- domain x crawler
     domain TEXT, crawler TEXT, operator TEXT, purpose TEXT,
     mentioned INTEGER,                       -- specific group in robots.txt
     verdict TEXT,                            -- blocked | allowed | partial
-    source TEXT,                             -- specific | wildcard | no_robots
+    source TEXT,                             -- specific | wildcard | none | no_robots
+    cloudflare_block INTEGER DEFAULT 0,      -- 1 = blocked by name only by Cloudflare's rules
     PRIMARY KEY (domain, crawler)
 );
 CREATE TABLE IF NOT EXISTS robots_meta (
@@ -68,6 +69,9 @@ def connect(path):
     cols = {r[1] for r in con.execute("PRAGMA table_info(site_meta)")}
     if "tier" not in cols:  # databases created before the pa tiers
         con.execute("ALTER TABLE site_meta ADD COLUMN tier TEXT")
+    cols = {r[1] for r in con.execute("PRAGMA table_info(verdicts)")}
+    if "cloudflare_block" not in cols:
+        con.execute("ALTER TABLE verdicts ADD COLUMN cloudflare_block INTEGER DEFAULT 0")
     return con
 
 

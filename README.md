@@ -18,11 +18,14 @@ python run_fetch.py              # stage 1: fetch (idempotent with --only-missin
 python run_refetch.py            # stage 1b: retry shielded domains (curl_cffi,
                                  #           browser TLS impersonation)
 python run_parse.py              # stage 2+3: validation, parsing, verdicts
+                                 #   (--lite: verdicts + TDMRep headers only,
+                                 #    for databases without raw bodies)
 python run_cluster.py            # stage 4: template clustering
 python run_dw.py                 # stage 5: star-schema DW layer (dw_* tables)
 python build_lite.py             # stage 6: census-lite.db, the tracked snapshot
                                  #          (census.db minus raw bodies)
 python test_parsers.py           # parser tests
+python test_pipeline.py          # parse -> cluster -> DW on a synthetic DB
 ```
 
 Windows note: if `python` resolves to the Microsoft Store alias
@@ -32,8 +35,14 @@ interpreter path instead.
 Output: `census.db` (SQLite). Main tables:
 
 - `verdicts` — domain × crawler: verdict ∈ {blocked, partial, allowed},
-  source ∈ {specific, wildcard, no_robots}. "blocked" = root path denied
-  under RFC 9309 semantics (longest-match, allow wins on ties).
+  source ∈ {specific, wildcard, none, no_robots}; `none` = a valid
+  robots.txt with neither a group for the crawler nor a `*` group.
+  "blocked" = root path denied under RFC 9309 semantics (longest-match,
+  allow wins on ties). A group applies only when its product token equals
+  the crawler's (case-insensitive): `User-agent: Google` does not name
+  Google-Extended. `cloudflare_block` = 1 when the crawler is blocked by name
+  only inside the section Cloudflare manages (between its `BEGIN` / `END
+  Cloudflare Managed content` comments), not by a rule of the site's own.
 - `files` — validated presence of the three files (soft-404 excluded,
   with the reason).
 - `robots_meta` — hash of the AI block (for clustering) + generator signatures.
@@ -62,9 +71,17 @@ Output: `census.db` (SQLite). Main tables:
 
 Dashboard: a data-driven observatory (Altair + Quarto), **live at
 [mxdangelo.github.io/aicrawl-census](https://mxdangelo.github.io/aicrawl-census/)**
-— block / offer / reserve across Italian sectors, built to scale over periodic
-snapshots (temporal dimension) and multiple countries. Build locally:
-`python dashboard/build_data.py` then `quarto render dashboard/index.qmd`.
+— block / offer / reserve by sector, one page per country (all built from
+`dashboard/_observatory.qmd`) plus a cross-country comparison. Every figure
+and every number in the prose is computed from `dashboard/data/`; shares are of
+observable sites. Build locally: `python dashboard/build_data.py` per country,
+then `quarto render dashboard`.
+
+Snapshots are keyed by (date, country, sample). `config.SAMPLES` holds each
+country's domain-list version: bump it when a list changes, so the new crawl
+is stored next to the old one rather than over it. Aggregates compare only
+within a sample; trends run on `domain_panel.parquet`, restricted to the
+domains present at every date.
 
 ## Design decisions
 
@@ -78,6 +95,9 @@ snapshots (temporal dimension) and multiple countries. Build locally:
   so token order doesn't split clusters.
 - **`purpose` (training/search)**: enables the coherence analysis
   (e.g. blocks training but not search, or vice versa).
+- **Unobservable sites**: a robots.txt behind a block (status 0, 202, 403,
+  429, 451, 503), a 5xx, or a redirect to another site gets no verdict
+  (`verdict_source = 'unobservable'`), so it is never counted as allowing.
 - **www. fallback**: bare domains that fail DNS (common for PA sites,
   e.g. gov.it) are retried once with the `www.` prefix; `final_url`
   records what was actually fetched.

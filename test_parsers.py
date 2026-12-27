@@ -1,4 +1,6 @@
 """Tests for the critical cases. Usage: python test_parsers.py"""
+import sys
+
 from censuslib import net, robots as rb, textfiles as tf
 
 FAILS = []
@@ -40,6 +42,24 @@ r = rb.parse("user-agent: gptbot\nuser-agent: ClaudeBot\ndisallow: /")
 check("case-insensitive", rb.verdict_for(r, "GPTBot")[0], "blocked")
 check("multi-agent same group", rb.verdict_for(r, "ClaudeBot")[0], "blocked")
 
+# --- 5b. Product-token match: exact, not prefix ---
+r = rb.parse("User-agent: Google\nDisallow: /")
+check("prefix does not name Google-Extended", rb.verdict_for(r, "Google-Extended"),
+      ("allowed", "none", False))
+r = rb.parse("User-agent: GPTBot/1.1\nDisallow: /")
+check("version suffix still names the token", rb.verdict_for(r, "GPTBot")[0], "blocked")
+r = rb.parse("User-agent: ChatGPT\nDisallow: /")
+check("ChatGPT does not name ChatGPT-User", rb.verdict_for(r, "ChatGPT-User")[1], "none")
+r = rb.parse("User-agent:\nDisallow: /")
+check("empty user-agent names nobody", rb.verdict_for(r, "GPTBot")[1], "none")
+r = rb.parse("User-agent: AI2Bot\nDisallow: /")
+check("digits in token", rb.verdict_for(r, "AI2Bot")[0], "blocked")
+
+# --- 5c. A UTF-8 BOM does not swallow the first group ---
+r = rb.parse("\ufeffUser-agent: *\nDisallow: /")
+check("BOM before first user-agent", rb.verdict_for(r, "GPTBot"),
+      ("blocked", "wildcard", False))
+
 # --- 6. Empty Disallow = allow ---
 r = rb.parse("User-agent: GPTBot\nDisallow:")
 check("empty disallow", rb.verdict_for(r, "GPTBot"),
@@ -76,6 +96,15 @@ check("valid llms", tf.validate_llms(200, "text/plain",
       True)
 check("llms not markdown", tf.validate_llms(200, "text/plain",
       "welcome to the site")[1], "not_markdown")
+
+# --- 11a. challenge page in place of robots.txt ---
+check("cloudflare challenge", tf.validate_robots(200, "text/html",
+      "<!DOCTYPE html><html><head><title>Just a moment...</title>")[1], "challenge")
+check("F5 rejection", tf.validate_robots(200, "text/html",
+      "<html><head><title>Request Rejected</title></head><body>"
+      "The requested URL was rejected.</body></html>")[1], "challenge")
+check("homepage stays soft404", tf.validate_robots(200, "text/html",
+      "<!doctype html><html><head><title>Comune di Parma</title>")[1], "soft404_html")
 
 # --- 11b. sloppy markdown: no space after # (facile.it case) ---
 check("llms no space after hash", tf.validate_llms(200, "text/plain",
@@ -136,11 +165,33 @@ m = tf.parse_tdmrep(
 check("tdmrep root = shortest location", m["reservation_root"], 1)
 check("tdmrep non-array", tf.validate_tdmrep(200, "", '{"a":1}')[1], "not_array")
 
+# --- 15b. Cloudflare's managed section vs the site's own rules ---
+CF = ("# BEGIN Cloudflare Managed content\nUser-agent: GPTBot\nDisallow: /\n"
+      "# END Cloudflare Managed Content\n")
+check("block only in Cloudflare's section",
+      rb.cloudflare_block(rb.parse(CF + "User-agent: *\nDisallow: /x\n"), "GPTBot"), True)
+check("same block in the site's own rules too",
+      rb.cloudflare_block(rb.parse(CF + "User-agent: GPTBot\nDisallow: /\n"), "GPTBot"), False)
+check("crawler not named by Cloudflare",
+      rb.cloudflare_block(rb.parse(CF), "ClaudeBot"), False)
+check("own block, Cloudflare only mentioned",
+      rb.cloudflare_block(rb.parse("# we use Cloudflare\nUser-agent: GPTBot\nDisallow: /\n"),
+                          "GPTBot"), False)
+
 # --- 16. tdm meta tags ---
 check("tdm meta detected", tf.tdm_meta(
     '<head><meta name="tdm-reservation" content="1"></head>'), True)
-check("tdm meta case/quotes", tf.tdm_meta(
-    "<META NAME='TDM-Policy' content='https://x/p'>"), True)
+check("tdm meta case/quotes/order", tf.tdm_meta(
+    "<META CONTENT='1' NAME='TDM-Reservation'>"), True)
+check("tdm meta reservation 0", tf.tdm_meta(
+    '<meta name="tdm-reservation" content="0">'), False)
+check("tdm meta policy alone", tf.tdm_meta(
+    "<meta name='tdm-policy' content='https://x/p'>"), False)
+
+# --- 16b. tdm headers: only tdm-reservation: 1 reserves ---
+check("tdm header reserves", tf.tdm_headers({"TDM-Reservation": "1"}), True)
+check("tdm header 0", tf.tdm_headers({"tdm-reservation": "0"}), False)
+check("tdm header not in spec", tf.tdm_headers({"tdm-a": "1"}), False)
 check("no false positive on prose", tf.tdm_meta(
     "<p>we support tdm-reservation soon</p>"), False)
 
@@ -154,3 +205,4 @@ check("geo-redirect is offsite",
 check("suffix lookalike is offsite", net.same_site("bet.it", "https://notbet.it/"), False)
 
 print(f"\n{'ALL OK' if not FAILS else f'FAILED: {FAILS}'}")
+sys.exit(1 if FAILS else 0)
